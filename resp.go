@@ -167,7 +167,7 @@ func ReadNextRESP(b []byte) (n int, resp RESP) {
 			resp.Count = 0
 			return len(resp.Raw), resp
 		}
-		if len(b) < i+resp.Count+2 {
+		if resp.Count > len(b)-i-2 {
 			return 0, RESP{} // not enough data
 		}
 		if b[i+resp.Count] != '\r' || b[i+resp.Count+1] != '\n' {
@@ -261,11 +261,11 @@ func ReadNextCommand(packet []byte, argsbuf [][]byte) (
 								return false, args[:0], Redis, packet, errInvalidBulkLength
 							}
 							n, ok := parseInt(packet[s : i-1])
-							if !ok || count <= 0 {
+							if !ok || n < 0 {
 								return false, args[:0], Redis, packet, errInvalidBulkLength
 							}
 							i++
-							if len(packet)-i >= n+2 {
+							if len(packet)-i-2 >= n {
 								if packet[i+n] != '\r' || packet[i+n+1] != '\n' {
 									return false, args[:0], Redis, packet, errInvalidBulkLength
 								}
@@ -299,7 +299,7 @@ func readTile38Command(packet []byte, argsbuf [][]byte) (
 				return false, args[:0], Tile38, packet, errInvalidMessage
 			}
 			i++
-			if len(packet) >= i+n+2 {
+			if len(packet)-i-2 >= n {
 				if packet[i+n] != '\r' || packet[i+n+1] != '\n' {
 					return false, args[:0], Tile38, packet, errInvalidMessage
 				}

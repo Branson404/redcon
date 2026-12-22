@@ -273,3 +273,65 @@ func TestArrayMap(t *testing.T) {
 		t.Fatalf("expected '%s', got '%s'", "val2", m["key2"].String())
 	}
 }
+
+// A huge bulk length must be rejected, not overflow and panic.
+func TestReadNextRESPBulkSizeOverflow(t *testing.T) {
+	for _, payload := range []string{
+		"$9223372036854775807\r\n",
+		"$9223372036854775806\r\nabc\r\n",
+		"*1\r\n$9223372036854775807\r\n",
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("%q: panic: %v", payload, r)
+				}
+			}()
+			n, resp := ReadNextRESP([]byte(payload))
+			if n != 0 || !isEmptyRESP(resp) {
+				t.Fatalf("%q: expected empty resp", payload)
+			}
+		}()
+	}
+}
+
+// Huge bulk lengths must not overflow and panic: the command is incomplete.
+// Negative bulk lengths are a protocol error.
+func TestReadNextCommandBulkSize(t *testing.T) {
+	for _, tc := range []struct {
+		payload string
+		wantErr bool
+	}{
+		{"*1\r\n$9223372036854775807\r\n", false},
+		{"*1\r\n$9223372036854775806\r\nabc\r\n", false},
+		{"*1\r\n$-1\r\n", true},
+		{"*2\r\n$4\r\nPING\r\n$-5\r\nabcdefgh\r\n", true},
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("%q: panic: %v", tc.payload, r)
+				}
+			}()
+			complete, _, _, _, err := ReadNextCommand([]byte(tc.payload), nil)
+			if complete || (err != nil) != tc.wantErr {
+				t.Fatalf("%q: got complete=%v err=%v, wantErr=%v",
+					tc.payload, complete, err, tc.wantErr)
+			}
+		}()
+	}
+}
+
+// A huge Tile38 size must not overflow and panic: the command is incomplete.
+func TestReadNextCommandTile38SizeOverflow(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v", r)
+		}
+	}()
+	complete, _, _, _, err := ReadNextCommand(
+		[]byte("$9223372036854775807 PING\r\n"), nil)
+	if complete || err != nil {
+		t.Fatalf("got complete=%v err=%v", complete, err)
+	}
+}
